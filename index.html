@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC-CEDICT Explorer</title>
+<style>
+  :root {
+    --paper: #fbfaf6; --paper-2: #f3f1ea; --ink: #23211d; --ink-2: #5d584f; --ink-3: #8d877c;
+    --rule: #e2ded3; --accent: #9b3b2f; --accent-soft: #f4e6e1; --focus: #2f5f8a;
+    --serif-hans: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    --serif-hant: "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU", "MingLiU", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, "PingFang SC", sans-serif;
+    --cjk: var(--serif-hans);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --paper: #1b1a18; --paper-2: #24221f; --ink: #e9e5dc; --ink-2: #b7b1a5; --ink-3: #857f74;
+            --rule: #37342f; --accent: #e0907f; --accent-soft: #3a2723; --focus: #8bb8e0; }
+  }
+  body[data-sc="t"] { --cjk: var(--serif-hant); }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--sans); }
+  a { color: inherit; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+  .cjk { font-family: var(--cjk); }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+
+  /* Top bar */
+  header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--paper) 92%, transparent);
+               backdrop-filter: blur(6px); border-bottom: 1px solid var(--rule); }
+  header.top .wrap { display: flex; align-items: center; gap: 14px; height: 56px; }
+  .brand { font-weight: 600; text-decoration: none; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+  .brand .seal { font-family: var(--cjk); color: var(--accent); font-size: 20px; }
+  .search { flex: 1; display: flex; min-width: 0; }
+  .search input { width: 100%; padding: 7px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-2); }
+  .search input::placeholder { color: var(--ink-3); }
+  .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; flex: none; }
+  .seg button { border: 0; background: transparent; padding: 6px 10px; cursor: pointer; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .seg .cjk { margin-right: 4px; }
+  .btn { border: 1px solid var(--rule); background: transparent; padding: 6px 12px; border-radius: 8px; cursor: pointer; color: var(--ink-2); white-space: nowrap; }
+  .btn:hover { background: var(--paper-2); color: var(--ink); }
+  .btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .btn.primary:hover { opacity: .9; }
+  .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Breadcrumb */
+  nav.crumbs { padding: 14px 0 0; color: var(--ink-3); font-size: 14px; min-height: 36px; }
+  nav.crumbs a { color: var(--ink-2); text-decoration: none; }
+  nav.crumbs a:hover { color: var(--accent); }
+  nav.crumbs .sep { margin: 0 8px; }
+  nav.crumbs .here { color: var(--ink); }
+
+  main { padding: 8px 0 60px; min-height: 60vh; }
+  h1 { font-size: 28px; font-weight: 600; margin: 8px 0 4px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 0; }
+  .muted { color: var(--ink-3); }
+  .small { font-size: 13px; }
+  .note { background: var(--paper-2); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; margin: 12px 0; color: var(--ink-2); }
+  .error { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); color: var(--ink);
+           border-radius: 8px; padding: 12px 14px; margin: 14px 0; white-space: pre-wrap; }
+
+  /* Landing */
+  .landing { max-width: 640px; margin: 30px auto 0; }
+  .landing p { color: var(--ink-2); }
+  .drop { margin: 22px 0 12px; border: 1.5px dashed var(--rule); border-radius: 12px; padding: 30px 20px; text-align: center; background: var(--paper-2); transition: border-color .15s, background .15s; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop .big { font-size: 17px; margin-bottom: 6px; }
+  .drop .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+  .check { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--ink-2); font-size: 14px; }
+  .progress { margin: 16px 0; }
+  .progress .bar { height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+  .progress .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+  .progress .label { font-size: 13px; color: var(--ink-2); margin-top: 6px; display: flex; justify-content: space-between; gap: 10px; }
+
+  /* Syllable index */
+  .letters { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 18px; }
+  .letters button { border: 0; background: none; cursor: pointer; padding: 4px 8px; border-radius: 6px; color: var(--ink-2); font-weight: 600; }
+  .letters button:hover { background: var(--paper-2); color: var(--accent); }
+  .letter-block { display: grid; grid-template-columns: 44px 1fr; gap: 8px; padding: 12px 0; border-top: 1px solid var(--rule); scroll-margin-top: 70px; }
+  .letter-block > .L { font-size: 22px; font-weight: 600; color: var(--accent); line-height: 1.2; }
+  .syls { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .syl { text-decoration: none; padding: 3px 9px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; }
+  .syl:hover { background: var(--paper-2); border-color: var(--rule); }
+  .syl sup { color: var(--ink-3); font-size: 10.5px; margin-left: 2px; }
+  .syl.current { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+  /* Syllable page */
+  .sylhead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
+  .sylhead h1 { font-size: 34px; letter-spacing: .5px; }
+  .pager a { text-decoration: none; color: var(--ink-2); padding: 4px 8px; border-radius: 6px; }
+  .pager a:hover { background: var(--paper-2); color: var(--accent); }
+  .tonejump { display: flex; gap: 6px; margin: 6px 0 4px; flex-wrap: wrap; }
+  .tonejump button { border: 1px solid var(--rule); background: none; border-radius: 999px; padding: 2px 12px; cursor: pointer; color: var(--ink-2); }
+  .tonejump button:disabled { opacity: .4; cursor: default; }
+  .tone { padding: 16px 0 10px; border-top: 1px solid var(--rule); margin-top: 14px; scroll-margin-top: 70px; }
+  .tone.target { animation: flash 1.4s ease-out; }
+  @keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+  .tone h2 { font-size: 22px; font-weight: 500; display: flex; align-items: baseline; gap: 10px; }
+  .tone h2 .n { font-size: 13px; color: var(--ink-3); font-weight: 400; }
+  .chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin-top: 10px; }
+  .ch { display: block; text-decoration: none; padding: 8px 6px 6px; border-radius: 8px; border: 1px solid transparent; text-align: center; }
+  .ch:hover { background: var(--paper-2); border-color: var(--rule); }
+  .ch.current { background: var(--accent-soft); }
+  .ch .g { font-family: var(--cjk); font-size: 34px; line-height: 1.15; display: block; }
+  .ch .o { font-family: var(--cjk); font-size: 12px; line-height: 16px; height: 16px; color: var(--ink-3); display: block; overflow: hidden; }
+  .ch .d { font-size: 11.5px; color: var(--ink-2); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Character page */
+  .charhead { display: flex; gap: 22px; align-items: flex-start; margin-top: 6px; }
+  .bigchar { font-family: var(--cjk); font-size: 96px; line-height: 1; padding: 10px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper-2); }
+  .charmeta { padding-top: 6px; }
+  .charmeta .forms { color: var(--ink-2); margin-bottom: 8px; }
+  .charmeta .forms .cjk { font-size: 20px; color: var(--ink); }
+  .reading { margin: 18px 0 0; }
+  .reading h2 { font-size: 22px; font-weight: 500; }
+  .reading h2 a { text-decoration: none; }
+  .reading h2 a:hover { color: var(--accent); }
+  .entry { margin: 6px 0 0; padding-left: 2px; }
+  .entry .tag { font-size: 13px; color: var(--ink-3); }
+  .entry .tag .cjk { font-size: 15px; color: var(--ink-2); }
+  ol.defs { margin: 4px 0 0; padding-left: 26px; }
+  ol.defs li { margin: 1px 0; }
+  ol.defs li::marker { color: var(--ink-3); font-size: 12px; }
+  .xref { color: var(--accent); text-decoration: none; border-bottom: 1px dotted currentColor; }
+  .xref .cjk { font-size: 1.05em; }
+
+  details.words { margin-top: 22px; border-top: 1px solid var(--rule); padding-top: 10px; }
+  details.words > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 10px; padding: 4px 0; }
+  details.words > summary::-webkit-details-marker { display: none; }
+  details.words > summary::before { content: "▸"; color: var(--ink-3); width: 12px; transition: transform .15s; display: inline-block; }
+  details.words[open] > summary::before { transform: rotate(90deg); }
+  details.words > summary h2 { font-size: 17px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px 22px; }
+  .chip { border: 1px solid var(--rule); background: none; border-radius: 999px; padding: 1px 10px; cursor: pointer; font-size: 13px; color: var(--ink-2); }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .chip .n { opacity: .7; margin-left: 4px; }
+  .wordlist { margin: 6px 0 0 22px; }
+  .w { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 2px 18px; padding: 9px 0; border-bottom: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); }
+  .w .hw { font-family: var(--cjk); font-size: 21px; line-height: 1.3; text-decoration: none; }
+  .w .hw mark { background: none; color: var(--accent); }
+  .w .hw:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .w .senses { min-width: 0; }
+  .sense + .sense { margin-top: 6px; padding-top: 6px; border-top: 1px dashed color-mix(in srgb, var(--rule) 80%, transparent); }
+  .sense .py { font-weight: 500; }
+  .sense .alt { font-family: var(--cjk); color: var(--ink-3); margin-left: 8px; }
+  .sense .rd { font-size: 11.5px; color: var(--ink-3); margin-left: 8px; border: 1px solid var(--rule); border-radius: 4px; padding: 0 5px; }
+  .sense .ds { color: var(--ink-2); }
+  .sense .ds .s { color: var(--ink-3); margin: 0 5px; }
+  .more { margin: 12px 0 0 22px; }
+  .empty { margin: 8px 0 0 22px; color: var(--ink-3); }
+
+  dialog { border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); color: var(--ink); max-width: 560px; width: calc(100% - 32px); padding: 22px 24px; }
+  dialog::backdrop { background: rgba(0,0,0,.25); }
+  dialog h2 { margin-bottom: 10px; }
+  dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0; font-size: 14px; }
+  dialog dt { color: var(--ink-3); }
+  dialog dd { margin: 0; word-break: break-word; }
+  dialog .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px; }
+
+  footer { border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 12.5px; padding: 16px 0 28px; }
+  footer a { color: var(--ink-2); }
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 8px; font-size: 14px; max-width: 90vw; z-index: 20; }
+  .busy { color: var(--ink-3); padding: 30px 0; }
+
+  @media (max-width: 640px) {
+    header.top .wrap { gap: 8px; height: auto; padding-top: 8px; padding-bottom: 8px; flex-wrap: wrap; }
+    .search { order: 3; flex-basis: 100%; }
+    .brand .name { display: none; }
+    .charhead { flex-direction: column; gap: 10px; }
+    .bigchar { font-size: 72px; }
+    .w { grid-template-columns: 1fr; }
+    .wordlist, .tools, .more, .empty { margin-left: 0; }
+  }
+</style>
+</head>
+<body data-sc="s">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#/" title="Syllable index"><span class="seal">字</span><span class="name">CC-CEDICT Explorer</span></a>
+    <form class="search" id="searchForm" role="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Search 茶, 茶叶, cha2, chá, zhongguo…  ( / )" aria-label="Search characters or pinyin" disabled>
+    </form>
+    <div class="seg" role="group" aria-label="Character set">
+      <button type="button" data-sc="t" aria-pressed="false" title="Show traditional characters"><span class="cjk">繁</span>Trad</button>
+      <button type="button" data-sc="s" aria-pressed="true" title="Show simplified characters"><span class="cjk">简</span>Simp</button>
+    </div>
+    <button class="btn" id="dataBtn" type="button" title="Dictionary file, attribution and licence">Data</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
+  <main id="view"></main>
+</div>
+
+<footer>
+  <div class="wrap">
+    Dictionary data: <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a>,
+    published by MDBG, licensed under
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Creative Commons Attribution-ShareAlike 4.0</a>.
+    Your file is read and indexed entirely in this browser; nothing is uploaded.
+    <button class="linkish" type="button" id="aboutLink">About this data</button>
+  </div>
+</footer>
+
+<dialog id="dataDlg" aria-labelledby="dataDlgTitle"></dialog>
+<input type="file" id="fileInput" accept=".txt,.u8,.gz,.zip,.csv,.tsv,text/plain,text/csv" hidden>
+
+<script src="js/dict-core.js"></script>
+<script src="js/sample-data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
