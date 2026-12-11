@@ -76,6 +76,13 @@ To remove it, open **Data → Forget saved file**.
   and other characters sharing the same sound part (扰 → 尤 yóu → 犹 鱿 疣 …). Parts can be opened
   further (扌 → 二 + 亅). When simplified and traditional forms differ (扰 / 擾), both are shown side by side.
   Covers about 9,500 common characters; the data loads the first time you open a character.
+- **Key words** (right-hand column; above the definitions on narrow screens): the HSK words that contain
+  the character, grouped by level and most common first, with pinyin and a short gloss. Every character
+  in a word links to its own page. Switch between **HSK 3.0** (levels 1–6 and 7–9) and **HSK 2.0**
+  (levels 1–6); the choice is remembered. The page header says at which level the character first
+  appears, the full word lists tag HSK words, and offer **HSK words only** and **Common first**
+  (HSK words by frequency rank, then the rest by pinyin). In the syllable grid, a small number marks
+  the lowest HSK level of a word that uses the character *with that reading* (茶 1, 查 2, 察 3 under chá).
 - **Traditional / Simplified** toggle in the header.
 - **Search** (press `/`): a character (`茶`), a word (`茶叶`), or pinyin as
   `cha2`, `chá`, `lv4` / `lü4` / `lu:4` / `lǜ`, `zhong1guo2`, `zhōngguó` or toneless `zhongguo`.
@@ -96,6 +103,11 @@ To remove it, open **Data → Forget saved file**.
 - **Duplicate headwords**: entries that share a headword but differ in reading (or in their
   other-script form, e.g. simplified 干 for 乾/幹/干) are listed together under one headword, each with
   its own pinyin and definitions.
+- **HSK levels**: matched to CC-CEDICT entries by headword and exact pinyin (11,414 of 11,470 words; 15
+  more by toneless pinyin; 41 phrases absent from CC-CEDICT, such as 打篮球, appear in Key words using the
+  HSK list's own pinyin and meaning). For single characters the HSK list names every reading, so
+  surname-only and "variant of" readings are ignored when a proper reading exists (查 is level 2 as chá,
+  not as Zhā). Where it lists two proper readings, both get the level (都 dōu and dū).
 - **Ordering**: CC-CEDICT has no frequency field, so words are sorted by pinyin, syllable by
   syllable and then by tone. ü sorts as in the Xiandai Hanyu Cidian: lu, lü, luan, lüe, lun, luo.
   Within a tone group, characters are in Unicode order, which for CJK ideographs follows radical and
@@ -109,7 +121,8 @@ js/dict-core.js     parsing, pinyin and indexes (runs in a Web Worker; also load
 js/app.js           user interface, routing and search
 js/sample-data.js   the built-in sample (generated from sample/cedict-sample.txt)
 js/decomp-data.js   character breakdowns, from Make Me a Hanzi's dictionary.txt (LGPL-3.0)
-licenses/           licence text for the Make Me a Hanzi data
+js/hsk-data.js      HSK 2.0/3.0 levels and frequency ranks, from complete-hsk-vocabulary (MIT)
+licenses/           licence texts for the Make Me a Hanzi and complete-hsk-vocabulary data
 sample/             sample CC-CEDICT excerpt as .txt and .csv
 data/               included CC-CEDICT release (.txt.gz) used by the hosted page
 ```
@@ -126,6 +139,10 @@ the same licence. If you redistribute data derived from CC-CEDICT, credit it and
 Character breakdowns: [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) by Shaunak
 Kishore, `dictionary.txt` (decomposition, radical, etymology fields only), licensed under the GNU
 Lesser General Public License v3 or later; see `licenses/makemeahanzi-LGPL-3.0.txt`.
+
+HSK levels and frequency ranks: [complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary)
+by Yanis Zafirópulos, MIT licence (`licenses/complete-hsk-vocabulary-MIT.txt`); its frequency ranks derive
+from SUBTLEX-CH.
 
 The page shows this attribution in its footer and in the **Data** dialog, along with the
 release date and licence read from your file's header.

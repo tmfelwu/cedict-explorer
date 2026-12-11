@@ -405,6 +405,53 @@ function DictCore() {
       this.sylList = Array.from(this.syllables.keys()).sort(compareSyllables);
     }
 
+    /** Attach HSK levels {o: HSK 2.0, n: HSK 3.0} and frequency ranks to matching entries. */
+    applyLevels(tsv) {
+      const norm = (p) => p.toLowerCase().replace(/ü/g, 'u:').replace(/v/g, 'u:').replace(/\s+/g, '');
+      const strip = (p) => p.replace(/\d/g, '');
+      const minLv = (a, b) => {
+        if (!a) return Object.assign({}, b);
+        return { o: a.o == null ? b.o : b.o == null ? a.o : Math.min(a.o, b.o), n: a.n == null ? b.n : b.n == null ? a.n : Math.min(a.n, b.n) };
+      };
+      this.hsk = true;
+      this.hskExtra = [];
+      this.readingLv = new Map();
+      let matched = 0, toneless = 0;
+      for (const line of tsv.split('\n')) {
+        if (!line) continue;
+        const [simp, trads, nums, o, n, fr, mean] = line.split('\t');
+        const lv = { o: o ? +o : null, n: n ? +n : null };
+        const rank = fr ? +fr : null;
+        const want = nums.split('|').map(norm);
+        const cands = (this.byHead.s.get(simp) || []).map((id) => this.entries[id]);
+        let hits = cands.filter((e) => want.includes(norm(e.p)));
+        if (!hits.length) { hits = cands.filter((e) => want.map(strip).includes(strip(norm(e.p)))); if (hits.length) toneless++; }
+        // The list gives every reading of a polyphonic character; ignore surname-only and
+        // variant-only readings when a proper reading is also present (查: chá, not Zhā / zhā "variant of 楂").
+        const minor = (e) => e.toks.some((t) => t.cap) || e.defs.every((d) => /^(surname |(old |archaic |ancient |unofficial )?variant of |see )/i.test(d));
+        if (hits.length > 1 && hits.some((e) => !minor(e))) hits = hits.filter((e) => !minor(e));
+        if (hits.length) {
+          matched++;
+          for (const e of hits) { e.lv = minLv(e.lv, lv); if (rank != null) e.fr = e.fr == null ? rank : Math.min(e.fr, rank); }
+        } else {
+          const p0 = nums.split('|')[0];
+          this.hskExtra.push({ id: -1 - this.hskExtra.length, s: simp, t: trads.split('|')[0], p: p0, pm: markPinyin(p0), defs: mean ? [mean] : [], lv, fr: rank, r: null, extra: true });
+        }
+      }
+      // Level of each character *reading*, from the aligned words that use it.
+      for (const e of this.entries) {
+        if (!e.lv || !e.aligned) continue;
+        e.toks.forEach((tk, i) => {
+          if (!tk.base) return;
+          for (const ch of new Set([e.sc[i], e.tc[i]])) {
+            const k = ch + '|' + tk.base + tk.tone;
+            this.readingLv.set(k, minLv(this.readingLv.get(k), e.lv));
+          }
+        });
+      }
+      return { matched, toneless, extra: this.hskExtra.length };
+    }
+
     entryOut(e, sc, ch) {
       const chars = sc === 't' ? e.tc : e.sc;
       let r = null;
@@ -413,7 +460,7 @@ function DictCore() {
         const tk = i >= 0 ? e.toks[i] : null;
         if (tk && tk.base) r = tk.base + tk.tone;
       }
-      return { id: e.id, t: e.t, s: e.s, p: e.p, pm: markPinyin(e.p), defs: e.defs, r, f: e.f };
+      return { id: e.id, t: e.t, s: e.s, p: e.p, pm: markPinyin(e.p), defs: e.defs, r, f: e.f, lv: e.lv || null, fr: e.fr == null ? null : e.fr };
     }
 
     summary() {
@@ -424,7 +471,7 @@ function DictCore() {
         format: p.format, meta: p.meta, entries: this.entries.length,
         badCount: p.bad.length, badSamples: p.bad.slice(0, 5),
         syllables: this.sylList.length, singleReadings: singles,
-        hasFreq: this.hasFreq, freqColumn: p.freqColumn || null,
+        hasFreq: this.hasFreq, freqColumn: p.freqColumn || null, hsk: this.hskInfo || null,
         knownBases: Array.from(this.knownBases),
       };
     }
@@ -464,7 +511,7 @@ function DictCore() {
           const e = this.entries[ids[0]];
           const other = new Set(ids.map((id) => (sc === 't' ? this.entries[id].s : this.entries[id].t)));
           other.delete(c);
-          return { c, gloss: e.defs[0] || '', other: Array.from(other) };
+          return { c, gloss: e.defs[0] || '', other: Array.from(other), lv: this.readingLv ? this.readingLv.get(c + '|' + base + tone) || null : null };
         }),
       }));
       return { base, groups, prev: this.sylList[i - 1] || null, next: this.sylList[i + 1] || null };
@@ -490,7 +537,8 @@ function DictCore() {
       }
       const head = (this.head[used].get(c) || []).map((id) => this.entryOut(this.entries[id], used, c));
       const within = (this.within[used].get(c) || []).map((id) => this.entryOut(this.entries[id], used, c));
-      return { c, script: used, fellBack: used !== sc, readings, head, within, hasFreq: this.hasFreq };
+      const extra = (this.hskExtra || []).filter((x) => (used === 't' ? x.t : x.s).includes(c));
+      return { c, script: used, fellBack: used !== sc, readings, head, within, extra, hasFreq: this.hasFreq };
     }
 
     /** Readings and a short gloss for each character (either script), for labelling components. */
@@ -622,6 +670,7 @@ function DictCore() {
           const bytes = await readFileWithProgress(file, (d, t) => progress('read', d, t));
           store = null;
           store = await loadBytes(bytes, file.name, progress);
+          if (args.hsk) store.hskInfo = store.applyLevels(args.hsk);
           const s = store.summary();
           s.ms = Date.now() - t0;
           s.fileName = file.name;

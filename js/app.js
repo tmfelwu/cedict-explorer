@@ -39,11 +39,16 @@
     lastSyl: store.get('lastSyl', null),
     lastChar: null,
     order: store.get('order', 'pinyin'),
+    hsk: store.get('hsk', 'n'),           // 'n' = HSK 3.0, 'o' = HSK 2.0
     scroll: {},                  // hash → scrollY
     remember: store.get('remember', true),
     loading: false,
   };
 
+  const lvOf = (lv) => (lv && lv[state.hsk] != null ? lv[state.hsk] : null);
+  const lvText = (v) => (v == null ? '' : state.hsk === 'n' && v === 7 ? '7–9' : String(v));
+  const hskName = () => (state.hsk === 'n' ? 'HSK 3.0' : 'HSK 2.0');
+  const hasLevels = () => !!(state.summary && state.summary.hsk);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => n.toLocaleString('en');
   const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
@@ -118,7 +123,7 @@
       if (detail) detail.textContent = phase === 'read' ? mb(done) + ' / ' + mb(total) : phase === 'parse' ? fmt(done) + ' / ' + fmt(total) + ' lines' : fmt(done) + ' / ' + fmt(total) + ' entries';
     };
     try {
-      const summary = await call('load', { file });
+      const summary = await call('load', { file, hsk: window.HSK_TSV || null });
       state.summary = summary;
       state.known = new Set(summary.knownBases);
       state.indexCache = {};
@@ -301,17 +306,19 @@
           ${data.next ? `<a href="${hashFor.syl(data.next)}" title="Next syllable">${esc(data.next)} ›</a>` : ''}
         </div>
       </div>
+      ${hasLevels() ? `<div class="muted small">A small number marks the lowest ${hskName()} level of a word that uses the character with this reading. ${hskSwitch()}</div>` : ''}
       <div class="tonejump">${data.groups.map((g) => `<button type="button" data-tone="${g.tone}" ${g.chars.length ? '' : 'disabled'}>${esc(g.tone === 5 ? base + ' (neutral)' : g.label)}</button>`).join('')}</div>
       ${data.groups.map((g) => `
         <section class="tone" id="tone-${g.tone}">
           <h2>${esc(g.tone === 5 ? base : g.label)} <span class="n">${g.tone === 5 ? 'neutral tone · ' : 'tone ' + g.tone + ' · '}${g.chars.length ? g.chars.length + ' character' + (g.chars.length > 1 ? 's' : '') : 'none in this file'}</span></h2>
           ${g.chars.length ? `<div class="chars">${g.chars.map((c) => `
-            <a class="ch${c.c === state.lastChar ? ' current' : ''}" href="${hashFor.char(c.c, base + g.tone)}" title="${esc(c.gloss)}">
-              <span class="g" lang="${langAttr()}">${esc(c.c)}</span>
+            <a class="ch${c.c === state.lastChar ? ' current' : ''}${lvOf(c.lv) != null ? ' inhsk' : ''}" href="${hashFor.char(c.c, base + g.tone)}" title="${esc(c.gloss)}${lvOf(c.lv) != null ? ' · in ' + hskName() + ' level ' + lvText(lvOf(c.lv)) + ' words with this reading' : ''}">
+              ${lvOf(c.lv) != null ? `<span class="lv">${lvText(lvOf(c.lv))}</span>` : ''}<span class="g" lang="${langAttr()}">${esc(c.c)}</span>
               <span class="o">${esc(c.other.join(' '))}</span>
               <span class="d">${esc(c.gloss)}</span>
             </a>`).join('')}</div>` : ''}
         </section>`).join('')}`;
+    wireHskSwitch(view);
     view.querySelectorAll('.tonejump button').forEach((b) => { b.onclick = () => { history.replaceState(null, '', hashFor.syl(base, b.dataset.tone)); scrollToTone(+b.dataset.tone); }; });
   }
   function scrollToTone(t) {
@@ -385,13 +392,17 @@
 
     view.innerHTML = `
       ${data.fellBack ? `<div class="note">“${esc(c)}” appears only as a ${data.script === 't' ? 'traditional' : 'simplified'} form in this file, so it is shown in that script.</div>` : ''}
-      <div class="charhead">
+      <div class="charpage">
+      <div class="cp-head"><div class="charhead">
         <div class="glyphs">${glyphBox(c, true)}${others.map((o) => glyphBox(o, false)).join('')}</div>
         <div class="charmeta">
           <div class="muted small">${data.readings.length ? data.readings.length + ' reading' + (data.readings.length > 1 ? 's' : '') : 'No single-character entry'} · ${fmt(data.head.length)} words begin with it · ${fmt(data.within.length)} contain it elsewhere</div>
+          ${keyLevelLine(c, data)}
           ${others.length ? `<div class="muted small">${others.length > 1 ? 'Several ' + (data.script === 't' ? 'simplified' : 'traditional') + ' forms correspond to this character; select one to open it.' : 'Select the ' + (data.script === 't' ? 'simplified' : 'traditional') + ' form to open it.'}</div>` : ''}
         </div>
-      </div>
+      </div></div>
+      ${keyWordsAside(c, data)}
+      <div class="cp-main">
       ${data.readings.map((r) => `
         <section class="reading">
           <h2>${r.base ? `<a href="${hashFor.syl(r.base, r.tone)}" title="Go to ${esc(r.pm)} in the syllable index">${esc(r.pm)}</a>` : esc(r.pm)}</h2>
@@ -404,7 +415,9 @@
         </section>`).join('')}
       <section class="breakdown" id="breakdown"><h2>Character breakdown</h2><div class="muted small">Loading…</div></section>
       ${wordSection('head', 'Words beginning with', c, data, true)}
-      ${wordSection('within', 'Words containing', c, data, false, 'elsewhere')}`;
+      ${wordSection('within', 'Words containing', c, data, false, 'elsewhere')}
+      </div></div>`;
+    wireHskSwitch(view);
 
     view.querySelectorAll('[data-switch]').forEach((a) => a.addEventListener('click', () => setScript(a.dataset.switch, false)));
     for (const which of ['head', 'within']) wireWordSection(which, c, data[which]);
@@ -540,6 +553,57 @@
     host.querySelectorAll('a.cg, a.sx').forEach((a) => a.addEventListener('click', () => { state.lastChar = null; }));
   }
 
+  // ───────────── Key words (HSK) ─────────────
+  function hskSwitch() {
+    return `<span class="hsksw" role="group" aria-label="Word-level standard"><button type="button" data-hsk="n" aria-pressed="${state.hsk === 'n'}">HSK 3.0</button><button type="button" data-hsk="o" aria-pressed="${state.hsk === 'o'}">HSK 2.0</button></span>`;
+  }
+  function wireHskSwitch(root) {
+    root.querySelectorAll('[data-hsk]').forEach((b) => b.onclick = () => {
+      if (state.hsk === b.dataset.hsk) return;
+      state.hsk = b.dataset.hsk; store.set('hsk', state.hsk);
+      const y = window.scrollY; route().then(() => window.scrollTo(0, y));
+    });
+  }
+  /** HSK words containing the character, one per displayed headword, best level/rank kept. */
+  function keyWords(c, data) {
+    const best = new Map();
+    const consider = (w, self) => {
+      const v = lvOf(w.lv);
+      if (v == null) return;
+      const hw = state.sc === 't' ? w.t : w.s;
+      const cur = best.get(hw);
+      if (!cur || v < cur.v || (v === cur.v && (w.fr ?? 1e9) < (cur.w.fr ?? 1e9))) best.set(hw, { hw, v, w, self });
+    };
+    for (const w of data.head.concat(data.within, data.extra || [])) consider(w, false);
+    for (const r of data.readings) for (const e of r.entries) consider(e, true);
+    return Array.from(best.values()).sort((a, b) => a.v - b.v || (a.w.fr ?? 1e9) - (b.w.fr ?? 1e9) || (a.w.p < b.w.p ? -1 : 1));
+  }
+  function keyLevelLine(c, data) {
+    if (!hasLevels()) return '';
+    const kw = keyWords(c, data);
+    if (!kw.length) return `<div class="muted small">Not used in any ${hskName()} word.</div>`;
+    return `<div class="small"><span class="lvtag">HSK ${lvText(kw[0].v)}</span> <span class="muted">first appears at ${hskName()} level ${lvText(kw[0].v)}${kw[0].self ? ' (as a word by itself)' : ' in <span class="cjk">' + esc(kw[0].hw) + '</span>'} · ${kw.length} ${hskName()} word${kw.length > 1 ? 's' : ''}</span></div>`;
+  }
+  function keyWordsAside(c, data) {
+    if (!hasLevels()) return '';
+    const kw = keyWords(c, data);
+    const groups = new Map();
+    for (const k of kw) { if (!groups.has(k.v)) groups.set(k.v, []); groups.get(k.v).push(k); }
+    const linkChars = (hw) => Array.from(hw).map((ch) => (ch === c ? `<span class="me">${esc(ch)}</span>` : core.CJK_RE.test(ch) ? `<a href="${hashFor.char(ch)}" title="Open ${esc(ch)}">${esc(ch)}</a>` : esc(ch))).join('');
+    return `<aside class="keywords" aria-label="Key words">
+      <div class="kwhead"><h2>Key words</h2>${hskSwitch()}</div>
+      <div class="muted small kwintro">${kw.length ? `${kw.length} ${hskName()} word${kw.length > 1 ? 's' : ''} with <span class="cjk">${esc(c)}</span>, by level, most common first. Tap a character to open it.` : `No ${hskName()} words contain <span class="cjk">${esc(c)}</span>.`}</div>
+      ${Array.from(groups.entries()).map(([v, list]) => `
+        <div class="kwgroup"><div class="kwlv">${hskName()} · level ${lvText(v)}</div>
+          ${list.map((k) => `<div class="kw">
+            <span class="kwhw cjk" lang="${langAttr()}">${linkChars(k.hw)}</span>
+            <a class="kwpy" href="${Array.from(k.hw).length === 1 ? hashFor.char(k.hw) : hashFor.q(k.hw)}" title="Open the full entry">${esc(k.w.pm || core.markPinyin(k.w.p))}</a>
+            <div class="kwgl" title="${esc((k.w.defs && k.w.defs[0]) || '')}">${esc((k.w.defs && k.w.defs[0]) || '')}</div>
+          </div>`).join('')}
+        </div>`).join('')}
+    </aside>`;
+  }
+
   function wordSection(which, title, c, data, open, suffix) {
     const list = data[which];
     return `
@@ -560,7 +624,7 @@
     const tools = $('#tools-' + which), host = $('#list-' + which);
     if (!host) return;
     const det = $('#sec-' + which);
-    let filter = null;
+    let filter = null, hskOnly = false;
     let shown = PAGE;
     // Reading-of-this-character chips (only if the words use more than one reading).
     const counts = new Map();
@@ -569,7 +633,10 @@
     readings.sort((a, b) => core.compareSyllables(a.replace(/\d$/, ''), b.replace(/\d$/, '')) || a.slice(-1) - b.slice(-1));
     const draw = () => {
       let items = filter == null ? list : list.filter((w) => (filter === '?' ? !w.r : w.r === filter));
-      if (state.order === 'freq' && state.summary.hasFreq) items = items.slice().sort((a, b) => (b.f ?? -Infinity) - (a.f ?? -Infinity));
+      if (hskOnly) items = items.filter((w) => lvOf(w.lv) != null);
+      if (state.order === 'freq' && (state.summary.hasFreq || hasLevels())) {
+        items = items.slice().sort((a, b) => (a.fr ?? Infinity) - (b.fr ?? Infinity) || (b.f ?? -Infinity) - (a.f ?? -Infinity));
+      }
       const groups = groupWords(items);
       host.innerHTML = groups.length ? groups.slice(0, shown).map((g) => wordRow(g, c)).join('') : '<div class="empty">None in this file.</div>';
       if (groups.length > shown) {
@@ -587,10 +654,13 @@
       html += readings.map((r) => `<button type="button" class="chip" data-r="${esc(r)}" aria-pressed="false">${esc(core.markPinyin(r))}<span class="n">${fmt(counts.get(r))}</span></button>`).join('');
       if (counts.has(null)) html += `<button type="button" class="chip" data-r="?" aria-pressed="false" title="Pinyin could not be aligned one-to-one with the characters">unaligned<span class="n">${fmt(counts.get(null))}</span></button>`;
     }
-    if (state.summary.hasFreq) {
+    const nHsk = list.filter((w) => lvOf(w.lv) != null).length;
+    if (hasLevels() && nHsk) html += `<button type="button" class="chip" data-hskonly aria-pressed="false" title="Only words in the ${hskName()} lists">${hskName()} words only<span class="n">${fmt(nHsk)}</span></button>`;
+    if (state.summary.hasFreq || hasLevels()) {
+      const how = state.summary.hasFreq ? 'the “' + esc(state.summary.freqColumn) + '” column of your CSV' : 'HSK words by frequency rank (SUBTLEX-CH, via the HSK list), then the rest by pinyin';
       html += `<span class="muted small" style="margin-left:auto">Order:</span>
         <button type="button" class="chip" data-order="pinyin" aria-pressed="${state.order !== 'freq'}">Pinyin</button>
-        <button type="button" class="chip" data-order="freq" aria-pressed="${state.order === 'freq'}" title="Uses the “${esc(state.summary.freqColumn)}” column of your CSV">Common first</button>`;
+        <button type="button" class="chip" data-order="freq" aria-pressed="${state.order === 'freq'}" title="Uses ${how}">Common first</button>`;
     }
     tools.innerHTML = html;
     if (!html) tools.style.display = 'none';
@@ -598,6 +668,9 @@
       filter = b.dataset.r || null; shown = PAGE;
       tools.querySelectorAll('[data-r]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       draw();
+    });
+    tools.querySelectorAll('[data-hskonly]').forEach((b) => b.onclick = () => {
+      hskOnly = !hskOnly; shown = PAGE; b.setAttribute('aria-pressed', String(hskOnly)); draw();
     });
     tools.querySelectorAll('[data-order]').forEach((b) => b.onclick = () => {
       state.order = b.dataset.order; store.set('order', state.order);
@@ -632,7 +705,7 @@
       <div class="senses">${g.items.map((w) => {
         const alt = state.sc === 't' ? w.s : w.t;
         return `<div class="sense">
-          <span class="py" title="${esc(w.p)}">${esc(w.pm)}</span>${alt !== g.hw ? `<span class="alt" lang="${state.sc === 't' ? 'zh-Hans' : 'zh-Hant'}" title="${state.sc === 't' ? 'Simplified' : 'Traditional'}">${esc(alt)}</span>` : ''}${g.items.length > 1 && c && w.r ? `<span class="rd" title="Reading of ${esc(c)} in this word">${esc(c)} ${esc(core.markPinyin(w.r))}</span>` : ''}
+          <span class="py" title="${esc(w.p)}">${esc(w.pm)}</span>${lvOf(w.lv) != null ? `<span class="lvtag" title="${hskName()} level ${lvText(lvOf(w.lv))}">HSK ${lvText(lvOf(w.lv))}</span>` : ''}${alt !== g.hw ? `<span class="alt" lang="${state.sc === 't' ? 'zh-Hans' : 'zh-Hant'}" title="${state.sc === 't' ? 'Simplified' : 'Traditional'}">${esc(alt)}</span>` : ''}${g.items.length > 1 && c && w.r ? `<span class="rd" title="Reading of ${esc(c)} in this word">${esc(c)} ${esc(core.markPinyin(w.r))}</span>` : ''}
           <div class="ds">${w.defs.map(renderDef).join('<span class="s">/</span>')}</div>
         </div>`;
       }).join('')}</div>
@@ -723,6 +796,9 @@
       <p class="small">Character breakdowns (structure, radical, meaning and sound parts) come from
         <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a> by Shaunak Kishore,
         <code>dictionary.txt</code>, licensed under the GNU LGPL v3 or later (copy in <code>licenses/</code>); it covers about 9,500 common characters.</p>
+      <p class="small">HSK 2.0 and 3.0 word levels and frequency ranks come from
+        <a href="https://github.com/drkameleon/complete-hsk-vocabulary" target="_blank" rel="noopener">complete-hsk-vocabulary</a> by Yanis Zafirópulos (MIT licence);
+        its frequency ranks are derived from the SUBTLEX-CH film-subtitle corpus. ${state.summary && state.summary.hsk ? fmt(state.summary.hsk.matched) + ' HSK words matched to CC-CEDICT entries; ' + fmt(state.summary.hsk.extra) + ' not in CC-CEDICT are shown from the HSK list itself.' : ''}</p>
       <div class="row">
         <button class="btn" type="button" id="dlgForget">Forget saved file</button>
         ${canFetchBundled ? '<button class="btn" type="button" id="dlgBundled">Use included CC-CEDICT</button>' : ''}
