@@ -405,13 +405,16 @@ function DictCore() {
       this.sylList = Array.from(this.syllables.keys()).sort(compareSyllables);
     }
 
-    /** Attach HSK levels {o: HSK 2.0, n: HSK 3.0} and frequency ranks to matching entries. */
+    /** Attach HSK levels {o: HSK 2.0, n: HSK 3.0 (2021), w: HSK 3.0 (2026)} and frequency ranks to matching entries. */
     applyLevels(tsv) {
       const norm = (p) => p.toLowerCase().replace(/ü/g, 'u:').replace(/v/g, 'u:').replace(/\s+/g, '');
       const strip = (p) => p.replace(/\d/g, '');
+      const KEYS = ['o', 'n', 'w']; // HSK 2.0, HSK 3.0 (2021), HSK 3.0 (2026 syllabus)
       const minLv = (a, b) => {
         if (!a) return Object.assign({}, b);
-        return { o: a.o == null ? b.o : b.o == null ? a.o : Math.min(a.o, b.o), n: a.n == null ? b.n : b.n == null ? a.n : Math.min(a.n, b.n) };
+        const out = {};
+        for (const k of KEYS) out[k] = a[k] == null ? b[k] : b[k] == null ? a[k] : Math.min(a[k], b[k]);
+        return out;
       };
       this.hsk = true;
       this.hskExtra = [];
@@ -419,8 +422,8 @@ function DictCore() {
       let matched = 0, toneless = 0;
       for (const line of tsv.split('\n')) {
         if (!line) continue;
-        const [simp, trads, nums, o, n, fr, mean] = line.split('\t');
-        const lv = { o: o ? +o : null, n: n ? +n : null };
+        const [simp, trads, nums, o, n, w, fr, mean] = line.split('\t');
+        const lv = { o: o ? +o : null, n: n ? +n : null, w: w ? +w : null };
         const rank = fr ? +fr : null;
         const want = nums.split('|').map(norm);
         const cands = (this.byHead.s.get(simp) || []).map((id) => this.entries[id]);

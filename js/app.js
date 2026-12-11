@@ -39,15 +39,15 @@
     lastSyl: store.get('lastSyl', null),
     lastChar: null,
     order: store.get('order', 'pinyin'),
-    hsk: store.get('hsk', 'n'),           // 'n' = HSK 3.0, 'o' = HSK 2.0
+    hsk: store.get('hskStd', 'w'),        // 'w' = HSK 3.0 (2026 syllabus), 'n' = HSK 3.0 (2021), 'o' = HSK 2.0
     scroll: {},                  // hash → scrollY
     remember: store.get('remember', true),
     loading: false,
   };
 
   const lvOf = (lv) => (lv && lv[state.hsk] != null ? lv[state.hsk] : null);
-  const lvText = (v) => (v == null ? '' : state.hsk === 'n' && v === 7 ? '7–9' : String(v));
-  const hskName = () => (state.hsk === 'n' ? 'HSK 3.0' : 'HSK 2.0');
+  const lvText = (v) => (v == null ? '' : state.hsk !== 'o' && v === 7 ? '7–9' : String(v));
+  const hskName = () => ({ w: 'HSK 2026', n: 'HSK 2021', o: 'HSK 2.0' }[state.hsk]);
   const hasLevels = () => !!(state.summary && state.summary.hsk);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => n.toLocaleString('en');
@@ -555,12 +555,13 @@
 
   // ───────────── Key words (HSK) ─────────────
   function hskSwitch() {
-    return `<span class="hsksw" role="group" aria-label="Word-level standard"><button type="button" data-hsk="n" aria-pressed="${state.hsk === 'n'}">HSK 3.0</button><button type="button" data-hsk="o" aria-pressed="${state.hsk === 'o'}">HSK 2.0</button></span>`;
+    const opts = [['w', '2026', 'HSK 3.0, 2026 syllabus (current): levels 1–6 and 7–9'], ['n', '2021', 'HSK 3.0, 2021 syllabus: levels 1–6 and 7–9'], ['o', '2.0', 'HSK 2.0 (classic): levels 1–6']];
+    return `<span class="hsksw" role="group" aria-label="HSK syllabus"><span class="hsklbl">HSK</span>${opts.map(([k, label, title]) => `<button type="button" data-hsk="${k}" aria-pressed="${state.hsk === k}" title="${title}">${label}</button>`).join('')}</span>`;
   }
   function wireHskSwitch(root) {
     root.querySelectorAll('[data-hsk]').forEach((b) => b.onclick = () => {
       if (state.hsk === b.dataset.hsk) return;
-      state.hsk = b.dataset.hsk; store.set('hsk', state.hsk);
+      state.hsk = b.dataset.hsk; store.set('hskStd', state.hsk);
       const y = window.scrollY; route().then(() => window.scrollTo(0, y));
     });
   }
@@ -796,7 +797,7 @@
       <p class="small">Character breakdowns (structure, radical, meaning and sound parts) come from
         <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a> by Shaunak Kishore,
         <code>dictionary.txt</code>, licensed under the GNU LGPL v3 or later (copy in <code>licenses/</code>); it covers about 9,500 common characters.</p>
-      <p class="small">HSK 2.0 and 3.0 word levels and frequency ranks come from
+      <p class="small">HSK word levels (HSK 3.0 2026 syllabus, HSK 3.0 2021, and HSK 2.0) and frequency ranks come from
         <a href="https://github.com/drkameleon/complete-hsk-vocabulary" target="_blank" rel="noopener">complete-hsk-vocabulary</a> by Yanis Zafirópulos (MIT licence);
         its frequency ranks are derived from the SUBTLEX-CH film-subtitle corpus. ${state.summary && state.summary.hsk ? fmt(state.summary.hsk.matched) + ' HSK words matched to CC-CEDICT entries; ' + fmt(state.summary.hsk.extra) + ' not in CC-CEDICT are shown from the HSK list itself.' : ''}</p>
       <div class="row">

@@ -78,8 +78,9 @@ To remove it, open **Data → Forget saved file**.
   Covers about 9,500 common characters; the data loads the first time you open a character.
 - **Key words** (right-hand column; above the definitions on narrow screens): the HSK words that contain
   the character, grouped by level and most common first, with pinyin and a short gloss. Every character
-  in a word links to its own page. Switch between **HSK 3.0** (levels 1–6 and 7–9) and **HSK 2.0**
-  (levels 1–6); the choice is remembered. The page header says at which level the character first
+  in a word links to its own page. Switch between **HSK 2026** (the current HSK 3.0 syllabus, levels 1–6
+  and 7–9; the default), **HSK 2021** (the first HSK 3.0 word list) and **HSK 2.0** (the classic levels 1–6);
+  the choice is remembered. The three disagree a lot: 思念 is 7–9 in 2021 but 6 in 2026 and HSK 2.0. The page header says at which level the character first
   appears, the full word lists tag HSK words, and offer **HSK words only** and **Common first**
   (HSK words by frequency rank, then the rest by pinyin). In the syllable grid, a small number marks
   the lowest HSK level of a word that uses the character *with that reading* (茶 1, 查 2, 察 3 under chá).
