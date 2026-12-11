@@ -84,7 +84,8 @@ To remove it, open **Data → Forget saved file**.
   appears, the full word lists tag HSK words, and offer **HSK words only** and **Common first**
   (HSK words by frequency rank, then the rest by pinyin). In the syllable grid, a small number marks
   the lowest HSK level of a word that uses the character *with that reading* (茶 1, 查 2, 察 3 under chá).
-- **Traditional / Simplified** toggle in the header.
+- **Traditional / Simplified** toggle in the header. On a character page it opens the matching form (着 → 著); if a simplified
+  character has several traditional forms, it opens the one used in the most HSK words (里 → 裡) and the others are linked.
 - **Search** (press `/`): a character (`茶`), a word (`茶叶`), or pinyin as
   `cha2`, `chá`, `lv4` / `lü4` / `lu:4` / `lǜ`, `zhong1guo2`, `zhōngguó` or toneless `zhongguo`.
 - **Keeping your place**: the breadcrumb (Index › cha › chá › 茶) and the browser's Back button

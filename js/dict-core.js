@@ -455,11 +455,11 @@ function DictCore() {
       return { matched, toneless, extra: this.hskExtra.length };
     }
 
-    entryOut(e, sc, ch) {
+    entryOut(e, sc, ch, linked) {
       const chars = sc === 't' ? e.tc : e.sc;
       let r = null;
       if (ch && e.aligned) {
-        const i = chars.indexOf(ch);
+        const i = chars.findIndex((x, k) => x === ch || (linked && linked.has(x) && e.sc[k] === ch));
         const tk = i >= 0 ? e.toks[i] : null;
         if (tk && tk.base) r = tk.base + tk.tone;
       }
@@ -520,12 +520,60 @@ function DictCore() {
       return { base, groups, prev: this.sylList[i - 1] || null, next: this.sylList[i + 1] || null };
     }
 
+    /** Traditional forms whose words belong on the page of `c` in traditional mode. CC-CEDICT lists some
+     *  simplified characters as traditional headwords too, either as a mere variant (着 "variant of 著|着")
+     *  or as an unrelated rare character (价 beside 價), and files the everyday words under the other form. */
+    linkedTraditional(c) {
+      const noWords = !this.head.t.has(c) && !this.within.t.has(c);
+      const own = (this.single.t.get(c) || []).map((id) => this.entries[id]);
+      const out = new Set();
+      for (const id of this.single.s.get(c) || []) {
+        const t = this.entries[id].t;
+        if (t === c) continue;
+        if (noWords || own.some((e) => e.defs.some((d) => /variant of /i.test(d) && d.includes(t + '|' + c)))) out.add(t);
+      }
+      return out;
+    }
+
+    /** The form to open when the reader switches a page for `c` to script `to`. */
+    counterpart(c, to) {
+      const from = to === 't' ? 's' : 't';
+      const es = (this.single[from].get(c) || []).map((id) => this.entries[id]);
+      const formsOf = (list) => Array.from(new Set(list.map((e) => (to === 't' ? e.t : e.s))));
+      const isVariant = (e) => e.defs.every((d) => /^((old|archaic|ancient|unofficial|japanese) )?variant of /i.test(d));
+      const proper = es.filter((e) => !isVariant(e));
+      const forms = formsOf(proper.length ? proper : es);
+      if (!forms.length) return c;
+      if (forms.length === 1) return forms[0];
+      // Several forms: take the one used in the most HSK words, then in the most words, that correspond to c.
+      const score = new Map(forms.map((x) => {
+        let hsk = 0, all = 0;
+        for (const id of (this.single[to].get(x) || []).concat(this.head[to].get(x) || [], this.within[to].get(x) || [])) {
+          const e = this.entries[id];
+          if (!e.tc.some((t, i) => (to === 't' ? t === x && e.sc[i] === c : e.sc[i] === x && t === c))) continue;
+          all++;
+          if (e.lv) hsk++;
+        }
+        return [x, hsk * 1e6 + all];
+      }));
+      return forms.sort((a, b) => score.get(b) - score.get(a))[0];
+    }
+
     /** Character page. Falls back to the other script if the char is not found in `sc`. */
     char(c, sc) {
       let used = sc;
       const has = (s) => this.single[s].has(c) || this.head[s].has(c) || this.within[s].has(c);
       if (!has(sc)) { const o = sc === 't' ? 's' : 't'; if (has(o)) used = o; else return null; }
-      const singles = (this.single[used].get(c) || []).map((id) => this.entries[id]);
+      const linked = used === 't' ? this.linkedTraditional(c) : new Set();
+      const idsOf = (name, ok) => {
+        const own = this[name][used].get(c) || [];
+        if (!linked.size) return own;
+        const ids = new Set(own);
+        for (const id of this[name].s.get(c) || []) if (ok(this.entries[id])) ids.add(id);
+        return Array.from(ids).sort((a, b) => this.rank[a] - this.rank[b]);
+      };
+      const usesLinked = (e) => e.tc.some((x, i) => linked.has(x) && e.sc[i] === c);
+      const singles = idsOf('single', usesLinked).map((id) => this.entries[id]);
       const readings = [];
       const byReading = new Map();
       for (const e of singles) {
@@ -538,10 +586,15 @@ function DictCore() {
         }
         r.entries.push(this.entryOut(e, used));
       }
-      const head = (this.head[used].get(c) || []).map((id) => this.entryOut(this.entries[id], used, c));
-      const within = (this.within[used].get(c) || []).map((id) => this.entryOut(this.entries[id], used, c));
-      const extra = (this.hskExtra || []).filter((x) => (used === 't' ? x.t : x.s).includes(c));
-      return { c, script: used, fellBack: used !== sc, readings, head, within, extra, hasFreq: this.hasFreq };
+      const headIds = idsOf('head', usesLinked), inHead = new Set(headIds);
+      const out = (id) => this.entryOut(this.entries[id], used, c, linked);
+      const head = headIds.map(out);
+      const within = idsOf('within', usesLinked).filter((id) => !inHead.has(id)).map(out);
+      const extra = (this.hskExtra || []).filter((x) => (used === 't' ? x.t : x.s).includes(c) ||
+        (x.s.includes(c) && Array.from(linked).some((l) => x.t.includes(l))));
+      // Every other traditional form of the same simplified character (万: 萬), to link to.
+      const siblings = used !== 't' ? [] : Array.from(new Set((this.single.s.get(c) || []).map((id) => this.entries[id].t))).filter((t) => t !== c);
+      return { c, script: used, linked: Array.from(linked), siblings, fellBack: used !== sc, readings, head, within, extra, hasFreq: this.hasFreq };
     }
 
     /** Readings and a short gloss for each character (either script), for labelling components. */
@@ -684,6 +737,7 @@ function DictCore() {
           if (op === 'index') reply(store.index(args.sc));
           else if (op === 'syllable') reply(store.syllable(args.base, args.sc));
           else if (op === 'char') reply(store.char(args.c, args.sc));
+          else if (op === 'counterpart') reply(store.counterpart(args.c, args.to));
           else if (op === 'search') reply(store.search(args.q, args.sc));
           else if (op === 'gloss') reply(store.gloss(args.chars));
           else throw new Error('Unknown op ' + op);

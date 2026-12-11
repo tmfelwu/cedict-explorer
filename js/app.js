@@ -38,6 +38,8 @@
     indexCache: {},              // sc → index rows
     lastSyl: store.get('lastSyl', null),
     lastChar: null,
+    linked: new Set(),           // other traditional forms whose words the current character page includes
+    flipped: null,               // {from, to, sc}: last form change made by the script toggle, so toggling back returns
     order: store.get('order', 'pinyin'),
     hsk: store.get('hskStd', 'w'),        // 'w' = HSK 3.0 (2026 syllabus), 'n' = HSK 3.0 (2021), 'o' = HSK 2.0
     scroll: {},                  // hash → scrollY
@@ -354,6 +356,7 @@
       return;
     }
     state.lastChar = c;
+    state.linked = new Set(data.linked);
     // Breadcrumb: Index › syllable › tone › char. Use the reading we came from, else the first reading.
     let ctx = null;
     const m = from && /^([a-zü]+)([1-5])$/.exec(from);
@@ -371,17 +374,24 @@
     const S = new Set(), T = new Set();
     for (const r of data.readings) for (const e of r.entries) { S.add(e.s); T.add(e.t); }
     if (!S.size) (data.script === 't' ? T : S).add(c);
+    for (const x of data.siblings) T.add(x);
     const inS = S.has(c), inT = T.has(c);
-    const scLabel = (x) => (S.has(x) && T.has(x) ? 'Simplified & Traditional' : T.has(x) ? 'Traditional' : 'Simplified');
+    // A simplified character that is only a variant in traditional text (着 for 著).
+    const tradVariant = (x) => {
+      const es = [];
+      for (const r of data.readings) for (const e of r.entries) if (e.t === x) es.push(e);
+      return S.has(x) && es.length > 0 && es.every((e) => e.defs.every((d) => /^(old |archaic |ancient )?variant of /i.test(d)));
+    };
+    const scLabel = (x) => (tradVariant(x) ? 'Simplified · traditional variant' : S.has(x) && T.has(x) ? 'Simplified & Traditional' : T.has(x) ? 'Traditional' : 'Simplified');
     // Forms that only appear in "variant of …" entries go last.
     const variantOnly = (x) => {
       const es = [];
       for (const r of data.readings) for (const e of r.entries) if ((data.script === 't' ? e.s : e.t) === x) es.push(e);
       return es.length && es.every((e) => e.defs.every((d) => /^(old |archaic |ancient )?variant of /i.test(d)));
     };
-    const others = Array.from(data.script === 't' ? S : T).filter((o) => o !== c)
+    const others = Array.from(data.script === 't' ? new Set([...data.linked, ...data.siblings, ...S]) : T).filter((o) => o !== c)
       .sort((a, b) => variantOnly(a) - variantOnly(b));
-    const crumbTag = inS && inT ? '简 = 繁' : inT && !inS ? '繁 Traditional' : '简 Simplified';
+    const crumbTag = tradVariant(c) ? '简 · 繁 variant' : inS && inT ? '简 = 繁' : inT && !inS ? '繁 Traditional' : '简 Simplified';
     items[items.length - 1].tag = crumbTag;
     setCrumbs(items);
     const glyphBox = (x, primary) => `
@@ -398,7 +408,7 @@
         <div class="charmeta">
           <div class="muted small">${data.readings.length ? data.readings.length + ' reading' + (data.readings.length > 1 ? 's' : '') : 'No single-character entry'} · ${fmt(data.head.length)} words begin with it · ${fmt(data.within.length)} contain it elsewhere</div>
           ${keyLevelLine(c, data)}
-          ${others.length ? `<div class="muted small">${others.length > 1 ? 'Several ' + (data.script === 't' ? 'simplified' : 'traditional') + ' forms correspond to this character; select one to open it.' : 'Select the ' + (data.script === 't' ? 'simplified' : 'traditional') + ' form to open it.'}</div>` : ''}
+          ${data.linked.length ? `<div class="muted small">Traditional form${data.linked.length > 1 ? 's' : ''} of simplified <span class="cjk">${esc(c)}</span>: <span class="cjk">${esc(data.linked.join(' '))}</span>. Words written that way are included here.</div>` : data.siblings.length ? `<div class="muted small">Simplified <span class="cjk">${esc(c)}</span> can also stand for traditional <span class="cjk">${esc(data.siblings.join(' '))}</span>; select a form to see its words.</div>` : others.length ? `<div class="muted small">${others.length > 1 ? 'Several ' + (data.script === 't' ? 'simplified' : 'traditional') + ' forms correspond to this character; select one to open it.' : 'Select the ' + (data.script === 't' ? 'simplified' : 'traditional') + ' form to open it.'}</div>` : ''}
         </div>
       </div></div>
       ${keyWordsAside(c, data)}
@@ -590,7 +600,7 @@
     const kw = keyWords(c, data);
     const groups = new Map();
     for (const k of kw) { if (!groups.has(k.v)) groups.set(k.v, []); groups.get(k.v).push(k); }
-    const linkChars = (hw) => Array.from(hw).map((ch) => (ch === c ? `<span class="me">${esc(ch)}</span>` : core.CJK_RE.test(ch) ? `<a href="${hashFor.char(ch)}" title="Open ${esc(ch)}">${esc(ch)}</a>` : esc(ch))).join('');
+    const linkChars = (hw) => Array.from(hw).map((ch) => (ch === c || state.linked.has(ch) ? `<span class="me">${esc(ch)}</span>` : core.CJK_RE.test(ch) ? `<a href="${hashFor.char(ch)}" title="Open ${esc(ch)}">${esc(ch)}</a>` : esc(ch))).join('');
     return `<aside class="keywords" aria-label="Key words">
       <div class="kwhead"><h2>Key words</h2>${hskSwitch()}</div>
       <div class="muted small kwintro">${kw.length ? `${kw.length} ${hskName()} word${kw.length > 1 ? 's' : ''} with <span class="cjk">${esc(c)}</span>, by level, most common first. Tap a character to open it.` : `No ${hskName()} words contain <span class="cjk">${esc(c)}</span>.`}</div>
@@ -699,7 +709,7 @@
   }
 
   function wordRow(g, c) {
-    const hwHtml = c ? Array.from(g.hw).map((ch) => (ch === c ? `<mark>${esc(ch)}</mark>` : esc(ch))).join('') : esc(g.hw);
+    const hwHtml = c ? Array.from(g.hw).map((ch) => (ch === c || state.linked.has(ch) ? `<mark>${esc(ch)}</mark>` : esc(ch))).join('') : esc(g.hw);
     const link = Array.from(g.hw).length === 1 ? hashFor.char(g.hw) : hashFor.q(g.hw);
     return `<div class="w">
       <a class="hw" href="${link}" lang="${langAttr()}">${hwHtml}</a>
@@ -758,13 +768,15 @@
     document.body.dataset.sc = sc;
     document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sc === sc)));
     if (rerender && state.summary) {
-      // A character page is keyed by its form; switch to the corresponding form if there is exactly one.
+      // A character page is keyed by its form; switch to the corresponding form.
       const r = parseHash();
       if (r.kind === 'c') {
-        call('char', { c: r.a, sc: sc === 't' ? 's' : 't' }).then((d) => {
-          const forms = new Set();
-          if (d) for (const rd of d.readings) for (const e of rd.entries) forms.add(sc === 't' ? e.t : e.s);
-          if (forms.size === 1 && !forms.has(r.a)) history.replaceState(null, '', hashFor.char(Array.from(forms)[0], r.params.get('from')));
+        const f = state.flipped;
+        (f && f.to === r.a && f.sc === sc ? Promise.resolve(f.from) : call('counterpart', { c: r.a, to: sc })).then((form) => {
+          if (form !== r.a) {
+            state.flipped = { from: r.a, to: form, sc: sc === 't' ? 's' : 't' };
+            history.replaceState(null, '', hashFor.char(form, r.params.get('from')));
+          }
           route();
         });
       } else route();
