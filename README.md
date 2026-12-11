@@ -64,11 +64,18 @@ To remove it, open **Data → Forget saved file**.
 - **Syllable page**: separate tone groups (dā, dá, dǎ, dà, neutral), each listing the characters
   with that reading and a short gloss. A character with several readings appears under each one
   (查 is under both chá and zhā). Use ‹ › to move to the neighbouring syllables.
-- **Character page**: every reading with its CC-CEDICT definitions, then collapsible lists of
+- **Character page**: the simplified and traditional forms side by side, each labelled (the
+  breadcrumb also tags the character 简 Simplified, 繁 Traditional, or 简 = 繁 when they are the same);
+  every reading with its CC-CEDICT definitions; a **character breakdown**; then collapsible lists of
   *words beginning with* the character and *words containing it elsewhere*. Each word shows the
   traditional and simplified forms, full pinyin and the definitions. If the character has more
   than one reading, chips such as **háng 22 · xíng 142** filter the words by how the character is
   read *in that word*.
+- **Character breakdown**: how the character is built (left–right, top–bottom, …), each part with
+  its pinyin and gloss from CC-CEDICT, which part gives the *meaning* and which the *sound*, the radical,
+  and other characters sharing the same sound part (扰 → 尤 yóu → 犹 鱿 疣 …). Parts can be opened
+  further (扌 → 二 + 亅). When simplified and traditional forms differ (扰 / 擾), both are shown side by side.
+  Covers about 9,500 common characters; the data loads the first time you open a character.
 - **Traditional / Simplified** toggle in the header.
 - **Search** (press `/`): a character (`茶`), a word (`茶叶`), or pinyin as
   `cha2`, `chá`, `lv4` / `lü4` / `lu:4` / `lǜ`, `zhong1guo2`, `zhōngguó` or toneless `zhongguo`.
@@ -101,6 +108,8 @@ index.html          page, layout and styles
 js/dict-core.js     parsing, pinyin and indexes (runs in a Web Worker; also loads in Node)
 js/app.js           user interface, routing and search
 js/sample-data.js   the built-in sample (generated from sample/cedict-sample.txt)
+js/decomp-data.js   character breakdowns, from Make Me a Hanzi's dictionary.txt (LGPL-3.0)
+licenses/           licence text for the Make Me a Hanzi data
 sample/             sample CC-CEDICT excerpt as .txt and .csv
 data/               included CC-CEDICT release (.txt.gz) used by the hosted page
 ```
@@ -114,5 +123,9 @@ CC-CEDICT builds on CEDICT, © 1997, 1998 Paul Andrew Denisowski.
 
 The included `data/cedict_1_0_ts_utf-8_mdbg.txt.gz` is an unmodified copy, and the sample files in `sample/` and `js/sample-data.js` are excerpts of CC-CEDICT and fall under
 the same licence. If you redistribute data derived from CC-CEDICT, credit it and use CC BY-SA 4.0.
+Character breakdowns: [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) by Shaunak
+Kishore, `dictionary.txt` (decomposition, radical, etymology fields only), licensed under the GNU
+Lesser General Public License v3 or later; see `licenses/makemeahanzi-LGPL-3.0.txt`.
+
 The page shows this attribution in its footer and in the **Data** dialog, along with the
 release date and licence read from your file's header.

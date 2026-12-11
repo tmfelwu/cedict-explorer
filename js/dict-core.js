@@ -493,6 +493,21 @@ function DictCore() {
       return { c, script: used, fellBack: used !== sc, readings, head, within, hasFreq: this.hasFreq };
     }
 
+    /** Readings and a short gloss for each character (either script), for labelling components. */
+    gloss(chars) {
+      const out = {};
+      for (const c of chars) {
+        const ids = new Set([...(this.single.s.get(c) || []), ...(this.single.t.get(c) || [])]);
+        if (!ids.size) continue;
+        const es = Array.from(ids).sort((a, b) => this.rank[a] - this.rank[b]).map((id) => this.entries[id]);
+        const pms = [];
+        for (const e of es) { const pm = markPinyin(e.p.toLowerCase()); if (!pms.includes(pm)) pms.push(pm); }
+        const first = es.find((e) => e.toks[0] && !e.toks[0].cap) || es[0];
+        out[c] = { pm: pms, gloss: first.defs[0] || '' };
+      }
+      return out;
+    }
+
     /** Search: characters/words or pinyin. */
     search(q, sc) {
       q = q.trim();
@@ -618,6 +633,7 @@ function DictCore() {
           else if (op === 'syllable') reply(store.syllable(args.base, args.sc));
           else if (op === 'char') reply(store.char(args.c, args.sc));
           else if (op === 'search') reply(store.search(args.q, args.sc));
+          else if (op === 'gloss') reply(store.gloss(args.chars));
           else throw new Error('Unknown op ' + op);
         }
       } catch (err) {

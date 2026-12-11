@@ -204,7 +204,7 @@
   function setCrumbs(items) {
     crumbs.innerHTML = items.map((it, i) => (i ? '<span class="sep">›</span>' : '') +
       (it.href && i < items.length - 1 ? '<a href="' + esc(it.href) + '"' + (it.cjk ? ' class="cjk"' : '') + '>' + esc(it.label) + '</a>'
-        : '<span class="here' + (it.cjk ? ' cjk' : '') + '">' + esc(it.label) + '</span>')).join('');
+        : '<span class="here' + (it.cjk ? ' cjk' : '') + '">' + esc(it.label) + '</span>' + (it.tag ? ' <span class="sctag">' + esc(it.tag) + '</span>' : ''))).join('');
   }
 
   // ───────────── Landing / upload ─────────────
@@ -359,20 +359,37 @@
       state.lastSyl = ctx.base; store.set('lastSyl', ctx.base);
     }
     items.push({ label: c, cjk: true });
-    setCrumbs(items);
 
-    const other = new Set();
-    for (const r of data.readings) for (const e of r.entries) other.add(data.script === 't' ? e.s : e.t);
-    other.delete(c);
-    const otherLabel = data.script === 't' ? 'Simplified' : 'Traditional';
+    // Forms of this character in each script, from its single-character entries.
+    const S = new Set(), T = new Set();
+    for (const r of data.readings) for (const e of r.entries) { S.add(e.s); T.add(e.t); }
+    if (!S.size) (data.script === 't' ? T : S).add(c);
+    const inS = S.has(c), inT = T.has(c);
+    const scLabel = (x) => (S.has(x) && T.has(x) ? 'Simplified & Traditional' : T.has(x) ? 'Traditional' : 'Simplified');
+    // Forms that only appear in "variant of …" entries go last.
+    const variantOnly = (x) => {
+      const es = [];
+      for (const r of data.readings) for (const e of r.entries) if ((data.script === 't' ? e.s : e.t) === x) es.push(e);
+      return es.length && es.every((e) => e.defs.every((d) => /^(old |archaic |ancient )?variant of /i.test(d)));
+    };
+    const others = Array.from(data.script === 't' ? S : T).filter((o) => o !== c)
+      .sort((a, b) => variantOnly(a) - variantOnly(b));
+    const crumbTag = inS && inT ? '简 = 繁' : inT && !inS ? '繁 Traditional' : '简 Simplified';
+    items[items.length - 1].tag = crumbTag;
+    setCrumbs(items);
+    const glyphBox = (x, primary) => `
+      <${primary ? 'div' : 'a'} class="glyph${primary ? ' primary' : ''}${!primary && (others.length > 1 || variantOnly(x)) ? ' minor' : ''}"${primary ? '' : ` href="${hashFor.char(x)}" data-switch="${T.has(x) && !S.has(x) ? 't' : 's'}" title="Open ${esc(x)}"`}>
+        <span class="g" lang="${T.has(x) && !S.has(x) ? 'zh-Hant' : 'zh-Hans'}">${esc(x)}</span>
+        <span class="lbl">${scLabel(x)}${!primary && variantOnly(x) ? ' · variant' : ''}</span>
+      </${primary ? 'div' : 'a'}>`;
 
     view.innerHTML = `
       ${data.fellBack ? `<div class="note">“${esc(c)}” appears only as a ${data.script === 't' ? 'traditional' : 'simplified'} form in this file, so it is shown in that script.</div>` : ''}
       <div class="charhead">
-        <div class="bigchar" lang="${data.script === 't' ? 'zh-Hant' : 'zh-Hans'}">${esc(c)}</div>
+        <div class="glyphs">${glyphBox(c, true)}${others.map((o) => glyphBox(o, false)).join('')}</div>
         <div class="charmeta">
-          ${other.size ? `<div class="forms">${otherLabel}: ${Array.from(other).map((o) => `<a class="cjk" href="${hashFor.char(o)}" data-switch="${data.script === 't' ? 's' : 't'}">${esc(o)}</a>`).join(' ')}</div>` : ''}
           <div class="muted small">${data.readings.length ? data.readings.length + ' reading' + (data.readings.length > 1 ? 's' : '') : 'No single-character entry'} · ${fmt(data.head.length)} words begin with it · ${fmt(data.within.length)} contain it elsewhere</div>
+          ${others.length ? `<div class="muted small">${others.length > 1 ? 'Several ' + (data.script === 't' ? 'simplified' : 'traditional') + ' forms correspond to this character; select one to open it.' : 'Select the ' + (data.script === 't' ? 'simplified' : 'traditional') + ' form to open it.'}</div>` : ''}
         </div>
       </div>
       ${data.readings.map((r) => `
@@ -385,11 +402,142 @@
             return `<div class="entry">${tag.length ? `<div class="tag">${tag.join(' · ')}</div>` : ''}<ol class="defs">${e.defs.map((d) => `<li>${renderDef(d)}</li>`).join('')}</ol></div>`;
           }).join('')}
         </section>`).join('')}
+      <section class="breakdown" id="breakdown"><h2>Character breakdown</h2><div class="muted small">Loading…</div></section>
       ${wordSection('head', 'Words beginning with', c, data, true)}
       ${wordSection('within', 'Words containing', c, data, false, 'elsewhere')}`;
 
     view.querySelectorAll('[data-switch]').forEach((a) => a.addEventListener('click', () => setScript(a.dataset.switch, false)));
     for (const which of ['head', 'within']) wireWordSection(which, c, data[which]);
+    fillBreakdown([c].concat(others.slice(0, 1)), scLabel, token);
+  }
+
+  // ───────────── Character breakdown (Make Me a Hanzi) ─────────────
+  let decomp = null, decompLoading = null;
+  function ensureDecomp() {
+    if (decomp) return Promise.resolve(decomp);
+    if (!decompLoading) decompLoading = new Promise((resolve, reject) => {
+      const done = () => {
+        const map = new Map(), byPhonetic = new Map();
+        for (const line of window.DECOMP_TSV.split('\n')) {
+          const [ch, ids, radical, type, phonetic, semantic, hint, py] = line.split('\t');
+          map.set(ch, { ids, radical, type, phonetic, semantic, hint, py });
+          if (phonetic) { if (!byPhonetic.has(phonetic)) byPhonetic.set(phonetic, []); byPhonetic.get(phonetic).push(ch); }
+        }
+        decomp = { map, byPhonetic };
+        resolve(decomp);
+      };
+      if (window.DECOMP_TSV) return done();
+      const sc = document.createElement('script');
+      sc.src = 'js/decomp-data.js';
+      sc.onload = done;
+      sc.onerror = () => { decompLoading = null; reject(new Error('Could not load js/decomp-data.js')); };
+      document.head.appendChild(sc);
+    });
+    return decompLoading;
+  }
+
+  const IDS_OPS = { '⿰': ['left–right', 2], '⿱': ['top–bottom', 2], '⿲': ['left–middle–right', 3], '⿳': ['top–middle–bottom', 3],
+    '⿴': ['enclosed', 2], '⿵': ['open at the bottom', 2], '⿶': ['open at the top', 2], '⿷': ['open at the right', 2],
+    '⿸': ['wrapped from the upper left', 2], '⿹': ['wrapped from the upper right', 2], '⿺': ['wrapped from the lower left', 2], '⿻': ['overlaid', 2] };
+
+  function parseIds(ids) {
+    const chars = Array.from(ids || '');
+    let i = 0;
+    const node = () => {
+      const ch = chars[i++];
+      if (ch == null) return { leaf: '？' };
+      const op = IDS_OPS[ch];
+      if (!op) return { leaf: ch };
+      const kids = [];
+      for (let k = 0; k < op[1]; k++) kids.push(node());
+      return { op: ch, name: op[0], kids };
+    };
+    return node();
+  }
+
+  const hasParts = (d, ch) => d && d.ids && d.ids !== ch && collectLeaves(parseIds(d.ids), []).some((x) => x !== '？' && x !== ch);
+  function collectLeaves(n, out) { if (n.leaf) out.push(n.leaf); else n.kids.forEach((k) => collectLeaves(k, out)); return out; }
+
+  async function fillBreakdown(forms, scLabel, token) {
+    const host = $('#breakdown');
+    let D;
+    try { D = await ensureDecomp(); } catch (e) { if (host) host.querySelector('.muted').textContent = e.message; return; }
+    if (token !== routeToken || !host) return;
+    const withData = forms.filter((f) => { const d = D.map.get(f); return d && (hasParts(d, f) || d.hint); });
+    if (!withData.length) { host.querySelector('.muted').textContent = 'No breakdown is available for this character.'; return; }
+    // Everything we will label: components (three levels deep) and sound-series members.
+    const need = new Set();
+    const walk = (ch, depth) => {
+      const d = D.map.get(ch);
+      if (!hasParts(d, ch) || depth > 3) return;
+      for (const leaf of collectLeaves(parseIds(d.ids), [])) { need.add(leaf); walk(leaf, depth + 1); }
+    };
+    for (const f of withData) {
+      walk(f, 1);
+      const d = D.map.get(f);
+      if (d.phonetic) { need.add(d.phonetic); for (const x of (D.byPhonetic.get(d.phonetic) || []).slice(0, 40)) need.add(x); }
+    }
+    const G = await call('gloss', { chars: Array.from(need) });
+    if (token !== routeToken) return;
+
+    const pinyinOf = (ch) => (G[ch] ? G[ch].pm.slice(0, 3).join(' / ') : (D.map.get(ch) && D.map.get(ch).py ? D.map.get(ch).py.split(',').slice(0, 3).join(' / ') : ''));
+    const leafRow = (ch, roles, depth, seen) => {
+      if (ch === '？' || ch === '?') return `<div class="comp unknown"><span class="cg">？</span><span class="muted small">part not identified</span></div>`;
+      const g = G[ch];
+      const d = D.map.get(ch);
+      const sub = d && (hasParts(d, ch) || d.hint) && depth < 3 && !seen.has(ch);
+      const glyph = g ? `<a class="cg" href="${hashFor.char(ch)}" title="Open ${esc(ch)}">${esc(ch)}</a>` : `<span class="cg">${esc(ch)}</span>`;
+      return `<div class="comp">
+        <div class="crow">${glyph}<span class="cpy">${esc(pinyinOf(ch))}</span>${roles.map((r) => `<span class="role ${r.cls}">${esc(r.label)}</span>`).join('')}<span class="cgl">${g ? renderDef(g.gloss) : ''}</span></div>
+        ${sub ? `<details class="sub"><summary>breakdown of <span class="cjk">${esc(ch)}</span></summary><div class="bdsum small">${summary(ch)}</div>${hasParts(d, ch) ? treeHtml(ch, depth + 1, new Set(seen).add(ch)) : ''}</details>` : ''}
+      </div>`;
+    };
+    const treeHtml = (ch, depth, seen) => {
+      const d = D.map.get(ch);
+      const rolesFor = (leaf) => {
+        const r = [];
+        if (depth === 1 && d.semantic === leaf) r.push({ cls: 'meaning', label: 'meaning' + (d.hint ? ': ' + d.hint : '') });
+        if (depth === 1 && d.phonetic === leaf) r.push({ cls: 'sound', label: 'sound' });
+        if (d.radical === leaf) r.push({ cls: 'radical', label: 'radical' });
+        return r;
+      };
+      const render = (n) => n.leaf ? leafRow(n.leaf, rolesFor(n.leaf), depth, seen)
+        : `<div class="idsgrp"><div class="idsop">${n.name}</div><div class="idskids">${n.kids.map(render).join('')}</div></div>`;
+      return render(parseIds(d.ids));
+    };
+    const summary = (ch) => {
+      const d = D.map.get(ch);
+      const part = (x) => `<span class="cjk">${esc(x)}</span>${pinyinOf(x) ? ' ' + esc(pinyinOf(x)) : ''}`;
+      if (d.type === 'pictophonetic') {
+        const bits = [];
+        if (d.semantic) bits.push('meaning from ' + part(d.semantic) + (d.hint ? ' (' + esc(d.hint) + ')' : ''));
+        if (d.phonetic) bits.push('sound from ' + part(d.phonetic));
+        return 'Phono-semantic: ' + (bits.join('; ') || 'components not specified') + '.';
+      }
+      if (d.type === 'ideographic') return 'Ideographic (meaning from the combined parts)' + (d.hint ? ': ' + esc(d.hint) : '') + '.';
+      if (d.type === 'pictographic') return 'Pictographic' + (d.hint ? ': ' + esc(d.hint) : '') + '.';
+      return d.hint ? esc(d.hint) + '.' : '';
+    };
+    const series = (ch) => {
+      const d = D.map.get(ch);
+      if (!d.phonetic) return '';
+      const list = (D.byPhonetic.get(d.phonetic) || []).filter((x) => x !== ch).slice(0, 40);
+      if (!list.length) return '';
+      return `<div class="series"><div class="muted small">Other characters with the sound part <span class="cjk">${esc(d.phonetic)}</span> ${esc(pinyinOf(d.phonetic))}:</div>
+        <div class="serieslist">${list.map((x) => `<a class="sx" href="${hashFor.char(x)}" title="${esc(G[x] ? G[x].gloss : '')}"><span class="cjk">${esc(x)}</span><span class="small">${esc(pinyinOf(x))}</span></a>`).join('')}</div></div>`;
+    };
+    host.innerHTML = `<h2>Character breakdown</h2>
+      <div class="bdcols">${withData.map((f) => {
+        const d = D.map.get(f);
+        return `<div class="bdcol">
+          ${withData.length > 1 ? `<div class="bdhead"><span class="cjk">${esc(f)}</span> <span class="sctag">${scLabel(f)}</span></div>` : ''}
+          <div class="bdsum">${summary(f)}${d.radical ? ` Radical <span class="cjk">${esc(d.radical)}</span>${pinyinOf(d.radical) ? ' ' + esc(pinyinOf(d.radical)) : ''}.` : ''}</div>
+          ${hasParts(d, f) ? `<div class="tree">${treeHtml(f, 1, new Set([f]))}</div>` : ''}
+          ${series(f)}
+        </div>`;
+      }).join('')}</div>
+      <div class="muted small bdsrc">Breakdown data: <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a> (LGPL-3.0). Pinyin and glosses of the parts: CC-CEDICT.</div>`;
+    host.querySelectorAll('a.cg, a.sx').forEach((a) => a.addEventListener('click', () => { state.lastChar = null; }));
   }
 
   function wordSection(which, title, c, data, open, suffix) {
@@ -572,6 +720,9 @@
         <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">MDBG</a>, licensed under
         <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. It builds on CEDICT © 1997, 1998 Paul Andrew Denisowski.
         Definitions are shown as published. If you share material derived from it, credit CC-CEDICT and use the same licence.</p>
+      <p class="small">Character breakdowns (structure, radical, meaning and sound parts) come from
+        <a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noopener">Make Me a Hanzi</a> by Shaunak Kishore,
+        <code>dictionary.txt</code>, licensed under the GNU LGPL v3 or later (copy in <code>licenses/</code>); it covers about 9,500 common characters.</p>
       <div class="row">
         <button class="btn" type="button" id="dlgForget">Forget saved file</button>
         ${canFetchBundled ? '<button class="btn" type="button" id="dlgBundled">Use included CC-CEDICT</button>' : ''}
